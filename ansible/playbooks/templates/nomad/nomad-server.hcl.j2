@@ -1,4 +1,10 @@
 server {
   enabled = true
   bootstrap_expect = {{ nomad_server_bootstrap_expect }}
+
+  # Without retry_join a server that boots before its peer tries the old serf
+  # members once, gives up, and reports "No cluster leader" until a manual join.
+  server_join {
+    retry_join = [{% for host in groups.nomad | difference([inventory_hostname]) %}"{{ hostvars[host].ansible_host }}"{{ ", " if not loop.last }}{% endfor %}]
+  }
 }
