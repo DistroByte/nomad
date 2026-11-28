@@ -53,7 +53,7 @@ job "paperless" {
       }
 
       config {
-        image      = "ghcr.io/paperless-ngx/paperless-ngx:3.4.2"
+        image      = "ghcr.io/paperless-ngx/paperless-ngx:3.5.1"
         force_pull = true
         ports      = ["http"]
       }
@@ -98,7 +98,7 @@ EOH
       driver = "docker"
 
       config {
-        image        = "ghcr.io/paperless-ngx/paperless-ngx:3.4.2"
+        image        = "ghcr.io/paperless-ngx/paperless-ngx:3.5.1"
         entrypoint   = ["/bin/sh"]
         args         = ["/local/export-loop.sh"]
         network_mode = "host"
