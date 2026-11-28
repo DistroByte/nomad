@@ -36,7 +36,8 @@ job "scrapbook" {
     }
 
     task "website" {
-      driver = "docker"
+      driver         = "docker"
+      shutdown_delay = "5s"
 
       config {
         image = "ghost:6.79.0"
