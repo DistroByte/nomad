@@ -118,13 +118,6 @@ EOH
     service {
       name = "immich-worker"
       port = "worker"
-
-      check {
-        type     = "http"
-        path     = "/api/server/ping"
-        interval = "5s"
-        timeout  = "2s"
-      }
     }
 
     # task worker, doing all the processing async
@@ -149,6 +142,7 @@ EOH
       env {
         NODE_ENV = "production"
         IMMICH_MEDIA_LOCATION = "/data"
+        IMMICH_WORKERS_EXCLUDE = "api"
 
         # user and group ID
         PUID = 1026
