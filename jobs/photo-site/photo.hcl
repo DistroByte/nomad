@@ -100,7 +100,7 @@ job "photo" {
       shutdown_delay = "5s"
 
       config {
-        image      = "ghost:6.75.0"
+        image      = "ghost:6.79.0"
         force_pull = true
         ports      = ["http"]
         entrypoint = ["/local/ghost-with-tinybird.sh"]
