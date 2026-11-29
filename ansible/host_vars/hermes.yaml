@@ -47,6 +47,8 @@ nomad_host_volumes:
     path: /opt/nomad/volumes/immich-postgres
     owner: "{{ postgres_uid }}"
     group: "{{ postgres_gid }}"
+    # The directory is PGDATA itself; initdb made it 0700.
+    mode: "0700"
   - name: photo-mysql
     path: /opt/nomad/volumes/photo-mysql
     owner: "{{ mysql_uid }}"
