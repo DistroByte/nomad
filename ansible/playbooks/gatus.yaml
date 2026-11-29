@@ -18,8 +18,10 @@
 - name: Deploy Gatus external monitor
   hosts: gatus
   become: true
+  # A subset of only exclusions gathers just the minimal facts on current
+  # ansible-core, which drops default_ipv4; the private bind below needs it.
   gather_subset:
-    - '!hardware'
+    - network
 
   tasks:
     - name: Install Docker Engine  # noqa: command-instead-of-module
@@ -43,7 +45,7 @@
     # heartbeat reaches Gatus without touching the tailnet it protects.
     - name: Bind Gatus to the VCN private IP as well
       ansible.builtin.set_fact:
-        gatus_bind_addr_private: "{{ ansible_default_ipv4.address }}"
+        gatus_bind_addr_private: "{{ ansible_facts['default_ipv4']['address'] }}"
 
     - name: Ensure deploy directory exists
       ansible.builtin.file:

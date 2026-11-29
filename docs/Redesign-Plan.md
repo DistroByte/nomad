@@ -1,5 +1,23 @@
 # Resilient Homelab Redesign
 
+## Status (2026-11-29)
+
+Checked against the repo and TaskNotes, not the live cluster.
+
+| Phase | State |
+| --- | --- |
+| 0 - Hygiene | Done 2026-09-08 |
+| 1 - Backups | Done in the repo: `jobs/backup/restic-offsite.hcl`, `docs/Disaster-Recovery.md`, Gatus heartbeats for offsite, vaultwarden, paperless and headscale |
+| 2 - Terraform | Mostly done: Cloudflare records imported (`terraform/cloudflare/records-public.tf`); reconciling with the live DNS is still open |
+| 3 - DNS layer | Reversed 2026-09-14; dionysus is the sole resolver, see `docs/DNS.md` |
+| 4 - Ingress split | Complete 2026-10-14 (8e9280f), with a wider public set than planned; see the phase |
+| 5 - Third server | Not started: `[nomad]` is still zeus + hermes, `bootstrap_expect: 2` |
+| 6 - Cluster security | Not started: Consul `acl { enabled = false }`, no TLS |
+| 7 - UCG cutover | Rescoped around the ERX; decision gate resolved (home is primary ingress); UniFi controller retirement and dual Traefik remain; see the phase |
+| 8 - Monitoring | Partial: backup heartbeats exist; per-server leader checks (zeus only today), per-node liveness, unpinning `gatus-heartbeat` from hermes and the external uptime check remain |
+
+The Context below describes the estate as it was on 2026-09-08 (DS-Lite, no public IPv4); `docs/Network.md` describes it now.
+
 ## Context
 
 The homelab (repo: `~/personal/nomad`) runs a 2-node Nomad/Consul cluster (hermes 192.168.0.4, zeus 192.168.0.3 — Optiplex 7040s, both server+client, `bootstrap_expect=2`), a Synology DS920+ (dionysus, 192.168.0.5) providing Pi-hole DNS + CSI/NFS storage, and two Oracle always-free nodes: worker.cloud (Headscale control plane) and observability.cloud (nginx L4 relay + Gatus). Home WAN is DS-Lite (no public IPv4); all public traffic enters via the Oracle relay → Traefik pinned to hermes.
@@ -100,7 +118,25 @@ Two independent tracks until the UCG phase: **Track N** (network/DNS/ingress) an
 
 Still to do at cutover: point DHCP at 192.168.0.4/.3, seed the Teleporter export from dionysus, hand-apply the `dns:` block to `worker.cloud:/opt/headscale/data/config.yaml` (headplane edits it in place, so the repo copy is not deployed), and put `vault_pihole_password` in the vault and Consul KV `pihole/password`.
 
-### Phase 4 — Ingress split (Track N)
+### Phase 4 — Ingress split (Track N) — **COMPLETE 2026-10-14**
+
+> Shipped in 8e9280f alongside the ERX cutover. `websecure-proxied` is no longer
+> `asDefault`, public routers opt in with `entrypoints=websecure,websecure-proxied`,
+> private routers carry `internal-only@file`, and the `dbyte.xyz` wildcard became
+> per-name records in `terraform/cloudflare/records-public.tf`. `docs/Network.md`
+> is the current description.
+>
+> Where it differs from the plan below:
+>
+> - **The public set is wider.** vaultwarden, home-assistant, molecule and gerry
+>   opt in to `websecure-proxied` and have public records instead of taking
+>   `internal-only`, and `video` (Jellyfin) and `drive` (Synology Drive) are
+>   public too. Only `ha` has a recorded reason (the phone app away from home).
+>   `internal-only` is on paperless, actual-budget, unifi and beszel.
+> - **The allowlist gained `10.42.0.0/16`** for the ERX client LAN.
+> - **The `ihatenixos.org` and `crazybitta.biz` wildcards remain**, and with
+>   them the ACME `_acme-challenge` CNAME fragility; tracked in the TaskNotes
+>   task "Fix Phase 4 wildcard DNS scope in redesign docs".
 - `jobs/traefik.hcl`: remove `asDefault = true` from `websecure-proxied` (keep on `websecure`); add `internal-only` ipAllowList middleware to the file provider (`127.0.0.1/32, 192.168.0.0/24, 100.64.0.0/10, fd7a:115c:a1e0::/48`) — never attach it to relay-facing routers (PROXY protocol = real public IPs).
 - Public jobs add `traefik.http.routers.<name>.entrypoints=websecure,websecure-proxied`: `jobs/web/{website,ihatenixos,crazybitta,nicecocks,pinting,mediabrowse}.hcl`, `jobs/photo-site/photo.hcl` (both routers incl. photo-analytics), `jobs/immich/immich.hcl`, `jobs/jellyseerr.hcl`. Mumble already explicit. File-provider `photo-activitypub`/`photo-wellknown` → both entrypoints; `synodrive`/`video` → `internal-only`.
 - Private jobs (vaultwarden, paperless, actual-budget, home-assistant, molecule, gerry) add `middlewares=internal-only@file`. **Verify gerry receives no inbound webhooks** (nothing in-repo suggests it; check the gerry source) — if it does, it moves to the public list.
@@ -122,7 +158,24 @@ Order: gossip key → TLS → Nomad ACLs → Consul ACLs. Each step independentl
 - Nomad ACLs: enable, bootstrap, management token → vaultwarden + offline copy; **no anonymous policy (default deny)**; one operator token vaulted for automation.
 - Consul ACLs: enable with `default_policy=allow` → bootstrap → node-identity agent tokens → `nomad-agent` token (service/node write, **key_prefix read** — keeps every existing `{{ key }}` template working) → Traefik consulCatalog read token via KV → anonymous policy gets node/service read (keeps `.consul` DNS + Pi-hole forwarding working) → flip to `default_policy=deny` → verify DNS, Traefik, a KV-templated alloc restart, backups.
 
-### Phase 7 — UCG cutover (external dependency: install after 2026-09-12)
+### Phase 7 — UCG cutover (external dependency: install after 2026-09-12) — **RESCOPED 2026-11-29**
+
+> An EdgeRouter X replaced the router on 2026-10-14 instead of the UCG, on a
+> Blacknight line with a static public IPv4 (`docs/Network.md`). Against the
+> steps below:
+>
+> - **Step 4 (decision gate): resolved.** Home is the primary ingress and the
+>   Oracle relay is warm standby serving every public router. Public names
+>   resolve to the home IP with TTL 300, not the 120 planned. The manual
+>   `scripts/failover-ingress.sh` does not exist yet (its own task).
+> - **Step 5 (exit-node revert): done in the repo.** hermes has
+>   `tailscale_exit_node: true` and hermes and zeus have empty
+>   `tailscale_exit_node_use`. Whether a `tailscale.yaml` run has applied it is
+>   not recorded (see the comment in `ansible/host_vars/hermes.yaml`).
+> - **Steps 1-2 (UniFi controller): still open.** `jobs/unifi/` still runs; it
+>   retires only if a UCG replaces the self-hosted controller.
+> - **Step 3 (dual Traefik): still open.** It needs 8443 freed on zeus (step 2,
+>   or moving the UniFi controller's port) and is best done after Phase 5.
 1. Export self-hosted controller backup FIRST; adopt/import into the UCG. DHCP: DNS = 192.168.0.4 + .3 (+ .5 during soak), static leases, disable UCG DNS interception/ad-block (Pi-hole is the resolver of record).
 2. Retire `jobs/unifi/unifi.hcl` → `jobs/archive/`; deregister `unifi`/`unifi-mongo` CSI volumes after UCG confirmed; remove `unifi.dbyte.xyz` records; `insecure@file` serversTransport loses its consumer (keep only if proxying the UCG UI).
 3. **Port 8443 on zeus now free → dual Traefik**: `jobs/traefik.hcl` → `type = "system"` + constraint `${attr.unique.hostname}` regexp `hermes|zeus` (belt-and-braces vs future cloud clients); ACME moves from ephemeral_disk to a per-node host volume (per-node stores — Traefik CE can't share ACME; two DNS-01 issuers of the same wildcards is within LE duplicate limits); relay `stream.conf.j2` gets `upstream` blocks: hermes primary, `zeus backup` (`max_fails=2 fail_timeout=10s`; verified supported in stream module). `sync-dns.sh` emits both node IPs for internal + tailnet records. No keepalived — relay covers public failover, dual A records cover internal; add keepalived later only if some LAN client handles multi-A badly.

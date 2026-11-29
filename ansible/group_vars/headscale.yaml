@@ -33,5 +33,5 @@ gatus_heartbeat_token: "{{ vault_gatus_heartbeat_token }}"
 # Freshness heartbeat target: Gatus on observability's VCN PRIVATE address
 # (10.x), so the path is OCI-internal — not the tailnet this backup protects,
 # and not the public internet. Find it with `ip -4 addr` on observability.
-headscale_backup_heartbeat_host: "CHANGE-ME-observability-vcn-ip"
+headscale_backup_heartbeat_host: "10.0.0.59"
 headscale_backup_heartbeat_url: "http://{{ headscale_backup_heartbeat_host }}:8080/api/v1/endpoints/backups_headscale/external?success=true"

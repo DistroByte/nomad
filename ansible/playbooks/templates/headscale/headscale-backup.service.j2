@@ -6,4 +6,8 @@ After=network-online.target
 
 [Service]
 Type=oneshot
+# The unit has no $HOME, so without this restic runs uncached and re-reads the
+# whole repository index from B2 on every run.
+CacheDirectory=headscale-backup
+Environment=RESTIC_CACHE_DIR=%C/headscale-backup
 ExecStart={{ headscale_backup_dir }}/backup.sh
