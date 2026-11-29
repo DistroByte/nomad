@@ -139,6 +139,11 @@ set -u
 # A failed export must not exit: a dead sibling task takes paperless-webserver
 # down with the whole alloc. Skipping the heartbeat lets Gatus raise it instead.
 while :; do
+  # After an upgrade this task starts alongside the webserver, which applies
+  # the migrations; exporting before they land fails on the old schema.
+  until python3 /usr/src/paperless/src/manage.py migrate --check >/dev/null 2>&1; do
+    sleep 30
+  done
   # -c/-d keep the export incremental: unchanged documents are skipped and
   # documents deleted in paperless are removed from the export. -f names files
   # by document ID: title-derived names overflow the NAS share's 143-byte
