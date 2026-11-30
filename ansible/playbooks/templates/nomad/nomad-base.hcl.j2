@@ -1,12 +1,12 @@
 datacenter = "{{ nomad_datacenter_name }}"
 data_dir = "/opt/nomad"
 
-bind_addr = "0.0.0.0"
+bind_addr = "{{ cluster_bind_addr }}"
 
 advertise {
-  http = "{{ ansible_host }}"
-  rpc  = "{{ ansible_host }}"
-  serf = "{{ ansible_host }}"
+  http = "{{ cluster_advertise_addr }}"
+  rpc  = "{{ cluster_advertise_addr }}"
+  serf = "{{ cluster_advertise_addr }}"
 }
 
 telemetry {

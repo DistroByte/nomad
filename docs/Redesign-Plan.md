@@ -11,7 +11,7 @@ Checked against the repo and TaskNotes, not the live cluster.
 | 2 - Terraform | Mostly done: Cloudflare records imported (`terraform/cloudflare/records-public.tf`); reconciling with the live DNS is still open |
 | 3 - DNS layer | Reversed 2026-09-14; dionysus is the sole resolver, see `docs/DNS.md` |
 | 4 - Ingress split | Complete 2026-10-14 (8e9280f), with a wider public set than planned; see the phase |
-| 5 - Third server | Not started: `[nomad]` is still zeus + hermes, `bootstrap_expect: 2` |
+| 5 - Third server | Done 2026-11-30: three voters in Consul and Nomad (zeus and hermes on LAN, observability.cloud on the tailnet), failure tolerance 1; see the phase |
 | 6 - Cluster security | Not started: Consul `acl { enabled = false }`, no TLS |
 | 7 - UCG cutover | Rescoped around the ERX; decision gate resolved (home is primary ingress); UniFi controller retirement and dual Traefik remain; see the phase |
 | 8 - Monitoring | Partial: backup heartbeats exist; per-server leader checks (zeus only today), per-node liveness, unpinning `gatus-heartbeat` from hermes and the external uptime check remain |
@@ -143,6 +143,21 @@ Still to do at cutover: point DHCP at 192.168.0.4/.3, seed the Teleporter export
 - Gatus `apps` group: private names lose public DNS; observability is a tailnet member so checks resolve via extra_records → verify the Gatus container inherits tailnet DNS, else pin those endpoints to the Traefik tailnet IP with a Host header. Deliberate improvement: checks now exercise the path real private clients use.
 
 ### Phase 5 — Third server over the tailnet (Track C; needs Phases 1+2)
+
+**Revised 2026-11-29: mixed addressing, not all-tailnet.** The original design below put every voter on its tailnet address. That makes the home pair's own quorum depend on tailscaled having a netmap, and tailscaled keeps no netmap cache (checked 2026-11-29 on zeus and hermes, tailscaled 1.104.2: `/var/lib/tailscale` holds only state, a DERP map and a DNS cache). A power cut with the line or worker.cloud down would then leave zeus and hermes unable to reach each other at all. What shipped instead:
+
+- zeus and hermes keep advertising their **LAN** addresses, so 2 of 3 votes form over plain LAN with no tailscale dependency. observability.cloud advertises its **tailnet** address and reaches the home pair through the subnet route. That works because both home subnet routers SNAT (`NoSNAT: false`), so replies come back via the router rather than tripping tailscale's source filter. The earlier "mixed addressing can't work" was wrong for this reason. Verified 2026-11-29: observability reached 8300 and 4647 on both home nodes, and 8301 on zeus. SNAT only covers connections observability starts. Connections the home nodes start must come from their tailnet address, because observability's tailscale accepts a 192.168.0.x source only from the primary subnet router. That is why the home nodes bind `0.0.0.0`: on its old LAN bind, Consul on zeus sourced raft from 192.168.0.3, so the cloud voter sat as a non-voter at index 0 until zeus was rolled (2026-11-30).
+- One knob, `cluster_advertise_addr` (group default `ansible_host`, observability overrides it to `tailnet_ipv4`), feeds Consul `advertise_addr`, Nomad `advertise{}` and every `retry_join`.
+- New inventory group `[cluster_servers]` (zeus, hermes, observability.cloud). `[nomad]` still means clients, so bluetooth, hosts-records and Docker stay off the voter. The CA host is named (`consul_ca_host: zeus`), not taken from group order.
+- observability.cloud binds both agents to its tailnet address only (public IP, no ACLs yet). It gets a 2GB swapfile and a systemd drop-in with a tailscale0 wait, `GOMEMLIMIT`, `MemoryHigh`, and `OOMScoreAdjust=0` for Nomad, so the voter is squeezed before Gatus or the relay are OOM-killed. It's a 1GB E2.1.Micro with about 590MB free before the voter. The home nodes get no drop-in and never wait on tailscaled.
+- The home nodes now listen on `0.0.0.0` (Nomad already did), so the later 192.168.0.x renumber can move one node's advertise address while its old one keeps answering. That renumber now touches raft, one node at a time with three voters.
+- Consul and Nomad are installed by `configure-nomad-consul.yaml`, pinned (`consul_package_version`, `nomad_package_version`) and apt-held. Upgrades are deliberate from now on: `apt-update.yaml` no longer moves them.
+- The play runs `serial: 1`, restarts on config change (bind and advertise aren't reloadable), and gates each host on the raft configuration API showing it as a voter at its advertise address under a leader.
+- Cost accepted: if the primary subnet router dies, the cloud voter is cut off until headscale fails the route over (about 13s in the phase 3 test).
+- The Consul or Nomad leader can land on observability.cloud (Consul did on 2026-11-30). The free editions have no leader preference, so home writes then round-trip to Oracle and the 1GB box does leader work. Move it with `consul operator raft transfer-leader` if that hurts.
+
+Original design, kept for the record:
+
 - Voter on **observability.cloud**, Consul server AND Nomad server, **no Nomad client** (`nomad_client_enabled: false` host var gates client config/docker/host-volume tasks in `configure-nomad-consul.yaml`). `non_voting_server` is Enterprise-only and unwanted anyway.
 - Addressing: new `tailnet_ipv4` host_var per node = single source of truth. Consul `bind_addr` → `GetInterfaceIP "tailscale0"`; Nomad `advertise{}` → `{{ tailnet_ipv4 }}`; `retry_join` lists built from host_vars (IPs, not names — no DNS dependency at daemon start). Nomad client `network_interface` pinned to the LAN interface so allocation/service addresses stay LAN (Traefik/consul catalog unaffected; node-level `.node.consul` answers become 100.64/10 — nothing may depend on those).
 - Harden the new coupling: `Wants/After=tailscaled.service` + wait-for-tailscale-IP `ExecStartPre` in both service units; doc + comment: tailscaled restarts on cluster members are one-node-at-a-time over LAN/public SSH only (management paths already avoid the tailnet).
@@ -222,6 +237,6 @@ In `external/gatus/config.yaml` (+ playbook rerun):
 - `*.dbyte.xyz` wildcard A record in Cloudflare is inferred (Gatus reaches vault.dbyte.xyz publicly), not verified — confirm before Phase 4's DNS step.
 - Gerry inbound-webhook question — confirm against the gerry source before leaving it private.
 - Headplane edits the deployed headscale config in place; repo copy ≠ deployed copy — every dns-block change is a hands-on edit + restart on worker.
-- Cluster health now rides tailscale0 on all three nodes: the never-restart-tailscaled-over-the-tailnet rule becomes a quorum rule; mitigated by systemd ordering, LAN/public management paths, and docs.
+- Only the cloud voter rides tailscale0 (phase 5 revision): restarting tailscaled on observability.cloud drops one of three voters, and on hermes or zeus it can briefly cut the cloud voter off via the subnet route. Neither touches the home pair's LAN quorum.
 - The two home nodes are 8GB and near capacity; this plan adds ~250MB/node (Pi-hole + second Traefik) and nothing heavier — recheck headroom after commit 07daeb2's right-sizing.
 - Pi-hole UI becomes config-as-code read-only by convention; drift is possible if UI edits happen — nebula-sync is the drop-in if that workflow is wanted.

@@ -12,9 +12,18 @@ worker.cloud        ansible_host=141.147.74.4
 [cloud:vars]
 ansible_user=ubuntu
 
+# Nomad clients: run workloads, Docker, host volumes, bluetooth.
 [nomad]
 zeus
 hermes
+
+# Consul and Nomad servers (the raft voters). observability.cloud is a server
+# only, never a client, so a voter on Oracle can't attract workloads. Order
+# matters for nothing: the Consul CA host is named by consul_ca_host.
+[cluster_servers]
+zeus
+hermes
+observability.cloud
 
 [gatus]
 observability.cloud

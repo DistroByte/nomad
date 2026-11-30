@@ -1,8 +1,9 @@
 datacenter = "{{ nomad_datacenter_name }}"
 data_dir = "/opt/consul"
 encrypt = "{{ consul_encrypt_key }}"
-bind_addr = "{% raw %}{{ GetPrivateInterfaces | include \"network\" \"192.168.0.0/24\" | attr \"address\" }}{% endraw %}"
-client_addr = "0.0.0.0"
+bind_addr      = "{{ cluster_bind_addr }}"
+advertise_addr = "{{ cluster_advertise_addr }}"
+client_addr    = "{{ consul_client_addr }}"
 
 tls {
   defaults {
@@ -23,7 +24,7 @@ auto_encrypt {
 
 # Addresses, not names: a bare name resolves via <name>.node.consul, i.e. Consul's
 # own catalog, which is unavailable at startup and stale after a renumber.
-retry_join = [{% for host in groups.nomad | difference([inventory_hostname]) %}"{{ hostvars[host].ansible_host }}"{{ ", " if not loop.last }}{% endfor %}]
+retry_join = [{% for host in groups.cluster_servers | difference([inventory_hostname]) %}"{{ hostvars[host].cluster_advertise_addr }}"{{ ", " if not loop.last }}{% endfor %}]
 
 acl {
   enabled = false

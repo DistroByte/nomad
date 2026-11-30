@@ -6,7 +6,11 @@ users:
     passwordless_sudo: true
 
 nomad_datacenter_name: dc1
-nomad_server_bootstrap_expect: 2
+
+arch_map:
+  x86_64: amd64
+  aarch64: arm64
+  armv7l: armhf
 
 # MagicDNS suffix headscale serves. Must match dns.base_domain in
 # external/headscale/config.yaml. Names under it now resolve only via the

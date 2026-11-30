@@ -1,0 +1,24 @@
+{% set limits = cluster_memory_limits[service] | default({}) %}
+[Unit]
+{% if cluster_wait_for_tailscale %}
+Wants=tailscaled.service
+After=tailscaled.service
+{% endif %}
+
+[Service]
+{% if cluster_wait_for_tailscale %}
+# The agent binds the tailnet address, so it can't start until tailscale0 has
+# it. Wait up to a minute; if it still isn't there the bind fails and
+# Restart=on-failure retries.
+ExecStartPre=/bin/sh -c 'for i in $(seq 60); do ip -4 -o addr show dev tailscale0 2>/dev/null | grep -q inet && exit 0; sleep 1; done; exit 0'
+RestartSec=5
+{% endif %}
+{% if limits.gomemlimit is defined %}
+Environment=GOMEMLIMIT={{ limits.gomemlimit }}
+{% endif %}
+{% if limits.memory_high is defined %}
+MemoryHigh={{ limits.memory_high }}
+{% endif %}
+{% if limits.oom_score_adjust is defined %}
+OOMScoreAdjust={{ limits.oom_score_adjust }}
+{% endif %}

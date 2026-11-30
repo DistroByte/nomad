@@ -1,0 +1,46 @@
+---
+consul_encrypt_key: "{{ vault_consul_encrypt_key }}"
+
+# Inert on a server that already has raft state; it only matters when a server
+# starts with an empty data dir, where 3 stops a lone fresh node from electing
+# itself into a split brain.
+nomad_server_bootstrap_expect: 3
+
+# Holds the Consul CA. Named rather than taken from groups.cluster_servers[0]
+# so reordering the inventory can't mint a second CA on another host.
+consul_ca_host: zeus
+
+# Pinned and held: a voter must not change version as a side effect of
+# apt-update.yaml, and observability.cloud has to install the version the home
+# pair already runs, not the repo's newest. Bump these deliberately, then roll
+# one server at a time.
+consul_package_version: 2.0.4-1
+nomad_package_version: 2.0.7-1
+
+# Mixed addressing, on purpose. zeus and hermes advertise their LAN addresses,
+# so the home pair holds 2 of 3 votes over plain LAN with no dependency on
+# tailscaled, headscale or the internet: a cold boot with the line down still
+# forms quorum. tailscaled keeps no netmap cache (checked 2026-11-29), so an
+# all-tailnet cluster could not have done that. observability.cloud advertises
+# its tailnet address; it reaches the home pair through the subnet route, which
+# zeus and hermes both advertise with SNAT on, so replies return symmetrically.
+cluster_advertise_addr: "{{ ansible_host }}"
+
+# Home nodes must listen on 0.0.0.0, not their LAN address. The agents source
+# outgoing RPC from the bind address, and observability's tailscale accepts a
+# 192.168.0.x source only from the primary subnet router. With Consul bound to
+# 192.168.0.3, zeus's raft traffic to the cloud voter was dropped silently and
+# it sat as a non-voter at index 0 (2026-11-30). Bound to 0.0.0.0, the kernel
+# sources it from the tailnet address. It also lets a later renumber move one
+# node's advertise address while the old one keeps answering. observability.cloud
+# has a public IP and the cluster has no ACLs yet, so it overrides both to its
+# tailnet address.
+cluster_bind_addr: "0.0.0.0"
+consul_client_addr: "0.0.0.0"
+
+# Hosts that bind the tailnet address need tailscale0 up before the agents
+# start; the home nodes must not wait on it.
+cluster_wait_for_tailscale: false
+
+# Optional per-host GOMEMLIMIT and systemd MemoryHigh, keyed by service.
+cluster_memory_limits: {}

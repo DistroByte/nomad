@@ -1,19 +1,88 @@
 ---
-# Deploys Nomad and Consul config to all nodes, creates host volume
-# directories, and ensures both services are running.
+# Installs and configures the Consul and Nomad servers (the cluster_servers
+# group), plus the Nomad client on hosts in the nomad group, and ensures both
+# services are running.
 #
-# Required vars (set in group_vars or pass with -e):
-#   nomad_datacenter_name        - e.g. "dc1"
-#   nomad_server_bootstrap_expect - e.g. 2
+# serial: 1 because every server is a raft voter: restarting two at once loses
+# quorum. Each host finishes, restarts, and passes the raft checks at the end
+# before the next one starts, so a bad change stops the run after one node.
+#
+# Required vars (group_vars/cluster_servers.yaml and host_vars):
+#   nomad_datacenter_name         - e.g. "dc1"
+#   nomad_server_bootstrap_expect - e.g. 3
 #   consul_encrypt_key            - gossip encryption key (use ansible-vault)
+#   cluster_advertise_addr        - per host; raft, serf and HTTP advertise it
 #
 # Generate a new encrypt key with: consul keygen
 - name: Configure Nomad and Consul
-  hosts: nomad
+  hosts: cluster_servers
   become: true
-  gather_facts: false
+  serial: 1
+  gather_subset:
+    - '!hardware'
 
   tasks:
+    # --- Packages ---
+
+    - name: Set up Hashicorp apt repository
+      ansible.builtin.include_tasks: tasks/add_apt_repository.yaml
+      vars:
+        apt_repo_name: hashicorp
+        apt_repo_gpg_url: https://apt.releases.hashicorp.com/gpg
+        apt_repo_uri: https://apt.releases.hashicorp.com
+        apt_repo_architectures: "{{ arch_map[ansible_architecture] | default('amd64') }}"
+
+    - name: Install pinned Consul and Nomad
+      ansible.builtin.apt:
+        name:
+          - "consul={{ consul_package_version }}"
+          - "nomad={{ nomad_package_version }}"
+        state: present
+        update_cache: true
+
+    - name: Hold Consul and Nomad at the pinned version
+      ansible.builtin.dpkg_selections:
+        name: "{{ item }}"
+        selection: hold
+      loop: [consul, nomad]
+
+    # --- Swap (hosts that set swapfile_size_mb) ---
+
+    # One step so a run interrupted between them can't leave an unformatted
+    # /swapfile that `creates:` then skips forever.
+    - name: Allocate and format swapfile
+      ansible.builtin.shell:
+        cmd: >-
+          set -e;
+          fallocate -l {{ swapfile_size_mb }}M /swapfile.tmp;
+          chmod 0600 /swapfile.tmp;
+          mkswap /swapfile.tmp;
+          mv /swapfile.tmp /swapfile
+        creates: /swapfile
+      when: swapfile_size_mb is defined
+
+    - name: List active swap
+      ansible.builtin.command:
+        cmd: swapon --show=NAME --noheadings
+      register: active_swap
+      changed_when: false
+      check_mode: false
+      when: swapfile_size_mb is defined
+
+    - name: Enable swapfile
+      ansible.builtin.command:
+        cmd: swapon /swapfile
+      changed_when: true
+      when:
+        - swapfile_size_mb is defined
+        - "'/swapfile' not in active_swap.stdout_lines"
+
+    - name: Persist swapfile across reboots
+      ansible.builtin.lineinfile:
+        path: /etc/fstab
+        line: /swapfile none swap sw 0 0
+      when: swapfile_size_mb is defined
+
     # --- Consul ---
 
     - name: Create Consul data directory
@@ -54,19 +123,19 @@
         path: "{{ item.path }}"
         state: absent
       loop: "{{ consul_extra_files.files }}"
-      notify: Reload Consul
+      notify: Restart Consul
 
     # --- Consul TLS ---
-    # CA is generated once on the first nomad node and distributed to all.
+    # CA is generated once on consul_ca_host and distributed to all servers.
     # CA cert is valid for 10 years; server cert for 1 year — re-run to rotate.
 
-    - name: Generate Consul CA on primary node
+    - name: Generate Consul CA on the CA host
       ansible.builtin.command:
         cmd: consul tls ca create
         chdir: /etc/consul.d/tls
         creates: /etc/consul.d/tls/consul-agent-ca.pem
       run_once: true
-      delegate_to: "{{ groups.nomad[0] }}"
+      delegate_to: "{{ consul_ca_host }}"
 
     - name: Set ownership on Consul CA files
       ansible.builtin.file:
@@ -78,15 +147,15 @@
         - { path: /etc/consul.d/tls/consul-agent-ca.pem, mode: "0644" }
         - { path: /etc/consul.d/tls/consul-agent-ca-key.pem, mode: "0600" }
       run_once: true
-      delegate_to: "{{ groups.nomad[0] }}"
+      delegate_to: "{{ consul_ca_host }}"
 
-    - name: Generate Consul server certificate on primary node
+    - name: Generate Consul server certificate on the CA host
       ansible.builtin.command:
         cmd: consul tls cert create -server -dc {{ nomad_datacenter_name }}
         chdir: /etc/consul.d/tls
         creates: /etc/consul.d/tls/{{ nomad_datacenter_name }}-server-consul-0.pem
       run_once: true
-      delegate_to: "{{ groups.nomad[0] }}"
+      delegate_to: "{{ consul_ca_host }}"
 
     - name: Set ownership on Consul server cert files
       ansible.builtin.file:
@@ -98,9 +167,9 @@
         - { path: "/etc/consul.d/tls/{{ nomad_datacenter_name }}-server-consul-0.pem", mode: "0644" }
         - { path: "/etc/consul.d/tls/{{ nomad_datacenter_name }}-server-consul-0-key.pem", mode: "0600" }
       run_once: true
-      delegate_to: "{{ groups.nomad[0] }}"
+      delegate_to: "{{ consul_ca_host }}"
 
-    - name: Fetch Consul TLS files from primary node
+    - name: Fetch Consul TLS files from the CA host
       ansible.builtin.fetch:
         src: "/etc/consul.d/tls/{{ item }}"
         dest: "/tmp/consul-tls/{{ item }}"
@@ -110,8 +179,11 @@
         - "{{ nomad_datacenter_name }}-server-consul-0.pem"
         - "{{ nomad_datacenter_name }}-server-consul-0-key.pem"
       run_once: true
-      delegate_to: "{{ groups.nomad[0] }}"
+      delegate_to: "{{ consul_ca_host }}"
       no_log: true
+      # fetch skips in check mode, which then fails the copy below. It only
+      # reads the CA host and writes the controller, so a dry run can run it.
+      check_mode: false
 
     - name: Deploy Consul TLS files to all servers
       ansible.builtin.copy:
@@ -127,6 +199,8 @@
       no_log: true
       notify: Restart Consul
 
+    # Restart, not reload: bind and advertise addresses are not reloadable, and
+    # a SIGHUP that silently keeps the old address looks like a successful run.
     - name: Deploy Consul base config
       ansible.builtin.template:
         src: templates/consul/consul.hcl.j2
@@ -134,7 +208,7 @@
         owner: consul
         group: consul
         mode: "0640"
-      notify: Reload Consul
+      notify: Restart Consul
 
     - name: Deploy Consul server config
       ansible.builtin.template:
@@ -143,7 +217,7 @@
         owner: consul
         group: consul
         mode: "0640"
-      notify: Reload Consul
+      notify: Restart Consul
 
     - name: Deploy Consul systemd service
       ansible.builtin.copy:
@@ -153,6 +227,45 @@
       notify:
         - Reload systemd
         - Restart Consul
+
+    # --- Per-host systemd drop-ins ---
+    # Only hosts that bind the tailnet address or cap memory get one, so the
+    # home nodes' agents never wait on tailscaled at boot.
+
+    - name: Create systemd drop-in directories
+      ansible.builtin.file:
+        path: "/etc/systemd/system/{{ item }}.service.d"
+        state: directory
+        mode: "0755"
+      loop: [consul, nomad]
+      when: cluster_wait_for_tailscale or item in cluster_memory_limits
+
+    - name: Deploy cluster drop-ins
+      ansible.builtin.template:
+        src: templates/cluster-dropin.conf.j2
+        dest: "/etc/systemd/system/{{ service }}.service.d/cluster.conf"
+        mode: "0644"
+      loop: [consul, nomad]
+      loop_control:
+        loop_var: service
+      when: cluster_wait_for_tailscale or service in cluster_memory_limits
+      notify:
+        - Reload systemd
+        - Restart Consul
+        - Restart Nomad
+
+    - name: Remove cluster drop-ins from hosts that need none
+      ansible.builtin.file:
+        path: "/etc/systemd/system/{{ service }}.service.d/cluster.conf"
+        state: absent
+      loop: [consul, nomad]
+      loop_control:
+        loop_var: service
+      when: not (cluster_wait_for_tailscale or service in cluster_memory_limits)
+      notify:
+        - Reload systemd
+        - Restart Consul
+        - Restart Nomad
 
     - name: Enable and start Consul
       ansible.builtin.systemd:
@@ -172,10 +285,7 @@
       ansible.builtin.find:
         paths: /etc/nomad.d
         file_type: file
-        excludes:
-          - base.hcl
-          - client.hcl
-          - server.hcl
+        excludes: "{{ ['base.hcl', 'server.hcl'] + (['client.hcl'] if 'nomad' in group_names else []) }}"
       register: nomad_extra_files
 
     - name: Delete unrecognised Nomad config files
@@ -190,7 +300,7 @@
         src: templates/nomad/nomad-base.hcl.j2
         dest: /etc/nomad.d/base.hcl
         mode: "0640"
-      notify: Reload Nomad
+      notify: Restart Nomad
 
     - name: Deploy Nomad client config
       ansible.builtin.template:
@@ -198,13 +308,14 @@
         dest: /etc/nomad.d/client.hcl
         mode: "0640"
       notify: Restart Nomad
+      when: "'nomad' in group_names"
 
     - name: Deploy Nomad server config
       ansible.builtin.template:
         src: templates/nomad/nomad-server.hcl.j2
         dest: /etc/nomad.d/server.hcl
         mode: "0640"
-      notify: Reload Nomad
+      notify: Restart Nomad
 
     - name: Deploy Nomad systemd service
       ansible.builtin.copy:
@@ -230,27 +341,56 @@
         owner: "{{ item.owner }}"
         group: "{{ item.group }}"
         mode: "{{ item.mode | default('0750') }}"
-      loop: "{{ nomad_host_volumes }}"
+      loop: "{{ nomad_host_volumes | default([]) }}"
+      when: "'nomad' in group_names"
+
+    # --- Raft gate ---
+    # Restart now, then hold the run until this server is a voter at its
+    # advertise address under an elected leader. With serial: 1 a failure here
+    # stops the rollout before the next voter is touched.
+
+    - name: Restart changed services before the raft checks
+      ansible.builtin.meta: flush_handlers
+
+    - name: Wait for this server to be a Consul voter at its advertise address
+      ansible.builtin.uri:
+        url: http://127.0.0.1:8500/v1/operator/raft/configuration
+        return_content: true
+      register: consul_raft
+      until: >-
+        consul_raft.json is defined
+        and (consul_raft.json.Servers | selectattr('Leader') | list | length) == 1
+        and (consul_raft.json.Servers
+             | selectattr('Address', 'equalto', cluster_advertise_addr ~ ':8300')
+             | selectattr('Voter') | list | length) == 1
+      retries: 30
+      delay: 5
+      when: not ansible_check_mode
+
+    - name: Wait for this server to be a Nomad voter at its advertise address
+      ansible.builtin.uri:
+        url: "http://{{ cluster_advertise_addr }}:4646/v1/operator/raft/configuration"
+        return_content: true
+      register: nomad_raft
+      until: >-
+        nomad_raft.json is defined
+        and (nomad_raft.json.Servers | selectattr('Leader') | list | length) == 1
+        and (nomad_raft.json.Servers
+             | selectattr('Address', 'equalto', cluster_advertise_addr ~ ':4647')
+             | selectattr('Voter') | list | length) == 1
+      retries: 30
+      delay: 5
+      when: not ansible_check_mode
 
   handlers:
     - name: Reload systemd
       ansible.builtin.systemd:
         daemon_reload: true
 
-    - name: Reload Consul
-      ansible.builtin.systemd:
-        name: consul
-        state: reloaded
-
     - name: Restart Consul
       ansible.builtin.systemd:
         name: consul
         state: restarted
-
-    - name: Reload Nomad
-      ansible.builtin.systemd:
-        name: nomad
-        state: reloaded
 
     - name: Restart Nomad
       ansible.builtin.systemd:

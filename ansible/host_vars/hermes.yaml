@@ -1,7 +1,7 @@
 ---
 # Tailnet address. Single source of truth for every place that needs to reach
-# this node over the tailnet rather than the LAN — headscale's extra_records
-# and (from phase 5) the cluster's advertise addresses. Sequential allocation
+# this node over the tailnet rather than the LAN, such as headscale's
+# extra_records. Sequential allocation
 # in headscale makes these stable.
 tailnet_ipv4: 100.64.0.1
 
