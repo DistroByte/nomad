@@ -12,7 +12,7 @@ Checked against the repo and TaskNotes, not the live cluster.
 | 3 - DNS layer | Reversed 2026-09-14; dionysus is the sole resolver, see `docs/DNS.md` |
 | 4 - Ingress split | Complete 2026-10-14 (8e9280f), with a wider public set than planned; see the phase |
 | 5 - Third server | Done 2026-11-30: three voters in Consul and Nomad (zeus and hermes on LAN, observability.cloud on the tailnet), failure tolerance 1; see the phase |
-| 6 - Cluster security | Not started: Consul `acl { enabled = false }`, no TLS |
+| 6 - Cluster security | Step 1 done 2026-11-30: Nomad gossip key on all three servers, Consul TLS files no longer copied to the workstation. Nomad TLS, Nomad ACLs and Consul ACLs remain; see the phase |
 | 7 - UCG cutover | Rescoped around the ERX; decision gate resolved (home is primary ingress); UniFi controller retirement and dual Traefik remain; see the phase |
 | 8 - Monitoring | Partial: backup heartbeats exist; per-server leader checks (zeus only today), per-node liveness, unpinning `gatus-heartbeat` from hermes and the external uptime check remain |
 
@@ -167,6 +167,10 @@ Original design, kept for the record:
 
 ### Phase 6 — Cluster security (Track C)
 Order: gossip key → TLS → Nomad ACLs → Consul ACLs. Each step independently revertible.
+
+**Progress 2026-11-30.** Nomad gossip encryption is on (`vault_nomad_encrypt_key`, one key on 3/3 servers, autopilot healthy with failure tolerance 1). The Consul TLS step now uses `slurp`, so the server key never lands on the controller, and `/tmp/consul-tls` was shredded. Consul already had gossip encryption and TLS before this phase. `retry_join` now renders in inventory order (`reject`, not the set-based `difference`), which had been flipping between runs and restarting Consul for nothing.
+
+**Lesson for the TLS step:** roll a cluster-wide secret to all three servers in one short window, not one playbook run per host. A server can only name the leader if the leader is in its gossip pool, so servers with the new key reported "No cluster leader" and failed the playbook's raft check. hermes sat like that for 9 minutes, the leader saw its client as gone, and every allocation on hermes restarted once (immich's workers then needed a forced reschedule). Disabling autopilot `cleanup-dead-servers` for the window did keep raft intact. The procedure is in `docs/Disaster-Recovery.md` under "Changing a cluster-wide secret".
 - Nomad gossip `encrypt` key (verified absent): one-shot all-three-servers restart window.
 - Fix CA handling both stacks: stop fetching the Consul CA **private key** to the workstation (`configure-nomad-consul.yaml` fetch loop); play-scoped tempfile + `always:` cleanup; shred `/tmp/consul-tls` once. New Nomad CA via `nomad tls ca create` on zeus; CA keys live root-only on zeus.
 - Nomad TLS rollout via `rpc_upgrade_mode` (servers accept mixed → clients TLS → servers strict + HTTPS); update `NOMAD_ADDR`/`NOMAD_CACERT`, scripts, Gatus checks.

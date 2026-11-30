@@ -1,0 +1,11 @@
+# Overlay for running playbooks when the laptop is off the home LAN. It sends
+# the home nodes through observability.cloud and leaves the cloud hosts direct:
+#
+#   ansible-playbook -i ansible/hosts -i ansible/inventory-away.yaml <playbook>
+#
+# A global -e ansible_ssh_common_args doesn't work. It also applies to
+# observability.cloud itself ("jumphost loop"), and dropping it breaks tasks
+# delegated to zeus, such as the Consul CA steps.
+home:
+  vars:
+    ansible_ssh_common_args: -J ubuntu@132.226.210.138

@@ -1,5 +1,6 @@
 ---
 consul_encrypt_key: "{{ vault_consul_encrypt_key }}"
+nomad_encrypt_key: "{{ vault_nomad_encrypt_key }}"
 
 # Inert on a server that already has raft state; it only matters when a server
 # starts with an empty data dir, where 3 stops a lone fresh node from electing

@@ -21,6 +21,84 @@ these secrets:
 Keep the copy current: when any of these rotate, rotate the offline copy the
 same day.
 
+## Reaching the estate
+
+| From | To | How |
+|---|---|---|
+| Home LAN | anything | direct: zeus `192.168.0.3`, hermes `192.168.0.4`, dionysus `192.168.0.5` |
+| Anywhere | observability.cloud | `ssh ubuntu@132.226.210.138` (public IP) |
+| Anywhere | worker.cloud | `ssh ubuntu@141.147.74.4` (public IP) |
+| Off the LAN | zeus, hermes | `ssh -J ubuntu@132.226.210.138 distro@192.168.0.3`, through observability's subnet route |
+| Off the LAN | Ansible | `ansible-playbook -i ansible/hosts -i ansible/inventory-away.yaml ...` |
+| Off the LAN | Nomad and Consul CLIs | ssh to observability.cloud, then `NOMAD_ADDR=http://100.64.0.7:4646` (Nomad binds only the tailnet address there); `consul` works as-is |
+
+The homelab key is in the Bitwarden SSH agent, and `~/.ssh/config` pins the
+1Password agent, so add `-o IdentityAgent=~/.bitwarden-ssh-agent.sock` to any ssh
+that gets `Permission denied (publickey)`. Check `tailscale switch --list`
+before trusting a `100.64.0.x` result: the Mac client drifts back to the work
+tailnet, whose addresses overlap.
+
+Ansible runs need Bitwarden unlocked, because `vault-password.sh` reads the
+vault password from it. If Vaultwarden itself is down, use the offline copy
+below.
+
+## Cluster secrets
+
+| Secret | Lives in | Notes |
+|---|---|---|
+| Consul gossip key | ansible-vault `vault_consul_encrypt_key` (`ansible/group_vars/all.yaml`) | |
+| Nomad gossip key | ansible-vault `vault_nomad_encrypt_key` (same file), since 2026-11-30 | |
+| Consul CA and server cert | zeus `/etc/consul.d/tls/`, root and consul only | **Not backed up.** If zeus's disk is lost, a new CA has to be minted and redeployed to all three servers |
+
+Both gossip keys sit in the repo encrypted, so the offline vault password is
+enough to recover them. A running server also reports its gossip key with
+`nomad operator gossip keyring list` and `consul keyring -list`.
+
+The `encrypt` setting is read only on a server's first start with a key. After
+that, the keyring file in its data dir wins (`/opt/nomad/server/serf.keyring`,
+`/opt/consul/serf/local.keyring`). A server rebuilt with an empty data dir
+picks the key up from the config the playbook writes. Rotate with the keyring
+commands, not by editing the vault value.
+
+### Changing a cluster-wide secret (gossip key, TLS)
+
+Restart **all three servers inside one short window**, not one per playbook run.
+A server can only name the leader if the leader is one of its gossip members.
+While some servers have the new key and some don't, the servers with the key
+answer "No cluster leader", and so does the playbook's raft check. On
+2026-11-30 hermes sat like that for 9 minutes. The leader then saw hermes's
+client as gone and moved its allocations, so every service on hermes restarted
+once.
+
+Turn off autopilot dead-server cleanup for the duration, so a server that
+drops out of gossip isn't removed from raft:
+
+```sh
+nomad operator autopilot set-config -cleanup-dead-servers=false
+# ... roll the change ...
+nomad operator autopilot set-config -cleanup-dead-servers=true
+```
+
+### After any mass restart
+
+Check `nomad job status` for allocations with desired `run` but status
+`failed`. Immich's workers render `DB_URL` from the Consul service
+`immich-postgres`. If they start while the primary is down, the variable comes
+out empty, they fail on the hostname `database`, and they stay dead after
+postgres returns. Fix:
+
+```sh
+nomad job eval -force-reschedule immich
+```
+
+This holds until the immich job waits for its database itself (open task).
+
+After a cold boot, also check the Synology CSI node plugin on each node with
+`nomad alloc logs -stderr <plugin alloc>`. A plugin that started before DSM
+stays broken, and every mount on that node fails with `Volume[<uuid>] is not
+found`. Restart that plugin alloc, then `nomad job eval -force-reschedule` the
+jobs that failed to mount.
+
 ## What is backed up, where
 
 | Data | Produced by | Lands in | Shipped offsite by |

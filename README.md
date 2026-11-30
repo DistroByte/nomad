@@ -12,6 +12,11 @@ By keeping my documentation beside my job files and ansible playbooks, I hope to
 
 For more in-depth docs on my homelab, see [docs/](docs/).
 
+When something is broken, or you're away from home, start with
+[docs/Disaster-Recovery.md](docs/Disaster-Recovery.md): how to reach every
+host from anywhere, where the cluster secrets live, and how to restore from
+backup.
+
 ## Nomad Jobs
 
 See the [jobs/](jobs/) directory.

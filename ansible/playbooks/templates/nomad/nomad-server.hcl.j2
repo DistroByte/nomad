@@ -2,9 +2,14 @@ server {
   enabled = true
   bootstrap_expect = {{ nomad_server_bootstrap_expect }}
 
+  # Read only on a server's first start with a key; after that
+  # /opt/nomad/server/serf.keyring wins and changing this does nothing. Rotate with
+  # `nomad operator gossip keyring`, not by editing this value.
+  encrypt = "{{ nomad_encrypt_key }}"
+
   # Without retry_join a server that boots before its peer tries the old serf
   # members once, gives up, and reports "No cluster leader" until a manual join.
   server_join {
-    retry_join = [{% for host in groups.cluster_servers | difference([inventory_hostname]) %}"{{ hostvars[host].cluster_advertise_addr }}"{{ ", " if not loop.last }}{% endfor %}]
+    retry_join = {{ groups.cluster_servers | reject('equalto', inventory_hostname) | map('extract', hostvars, 'cluster_advertise_addr') | list | to_json }}
   }
 }
