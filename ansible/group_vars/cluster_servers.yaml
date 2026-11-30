@@ -13,7 +13,8 @@ consul_ca_host: zeus
 # Pinned and held: a voter must not change version as a side effect of
 # apt-update.yaml, and observability.cloud has to install the version the home
 # pair already runs, not the repo's newest. Bump these deliberately, then roll
-# one server at a time.
+# one server at a time with --limit. Nothing patches them otherwise, security
+# fixes included: watch HashiCorp's security bulletins.
 consul_package_version: 2.0.4-1
 nomad_package_version: 2.0.7-1
 
