@@ -105,6 +105,13 @@ EOH
   // --- Immich Worker ---
   group "worker" {
     count = 2
+    restart {
+      attempts = 10
+      delay    = "30s"
+      interval = "5m"
+      mode     = "delay"
+    }
+
     constraint {
       distinct_hosts = true
     }

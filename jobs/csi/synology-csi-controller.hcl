@@ -3,6 +3,12 @@ job "synology-csi-controller" {
   type        = "system"
 
   group "controller" {
+    restart {
+      attempts = 5
+      delay    = "1m"
+      interval = "5m"
+      mode     = "delay"
+    }
 
     task "plugin" {
       driver = "docker"
