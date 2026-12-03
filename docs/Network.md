@@ -186,8 +186,8 @@ homelab:
 | `ansible/group_vars/nomad.yaml` | `hosts_internal_records` |
 | `ansible/host_vars/{hermes,zeus}.yaml` | `tailscale_advertise_routes` (`/16`) |
 | `ansible/playbooks/dns.yaml` | `pihole_api`, the `dig` target |
-| `ansible/playbooks/templates/consul/consul.hcl.j2` | `recursors`, and `bind_addr` if Phase 5 left it on the LAN |
-| `external/headscale/config.yaml` | `nameservers.global` - and hand-apply on worker (headplane owns the live file) |
+| `ansible/playbooks/templates/consul/consul.hcl.j2` | `recursors`, and `bind_addr` filter (`/24`), or `bind_addr` if Phase 5 left it on the LAN |
+| `external/headscale/config.yaml` | `nameservers.global` — and hand-apply on worker (headplane owns the live file) |
 | `external/gatus/config.yaml` | `internal` group, private-app `dns-resolver` |
 | `external/dionysus/deploy.sh` | default `DIONYSUS_HOST` |
 | `external/dionysus/beszel-agent/docker-compose.yaml` | `LISTEN` |
