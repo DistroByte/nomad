@@ -40,7 +40,7 @@ job "scrapbook" {
       shutdown_delay = "5s"
 
       config {
-        image = "ghost:6.80.0"
+        image = "ghost:6.83.0"
         ports = ["http"]
       }
 
