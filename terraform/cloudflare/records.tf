@@ -334,6 +334,9 @@ import {
   id = "${data.cloudflare_zones.ihatenixos.result[0].id}/${var.record_ids["ihatenixos_wildcard"]}"
 }
 # CNAMEs the apex, so every name in the zone follows var.ingress_ipv4.
+# The wildcard also catches _acme-challenge.ihatenixos.org and sends lego to
+# the apex TXT records, which makes ACME DNS-01 validation fragile. Kept for
+# now; see terraform/README.md.
 resource "cloudflare_dns_record" "ihatenixos_wildcard" {
   zone_id = data.cloudflare_zones.ihatenixos.result[0].id
   name    = "*.ihatenixos.org"
@@ -417,6 +420,9 @@ import {
   id = "${data.cloudflare_zones.crazybitta.result[0].id}/${var.record_ids["crazybitta_wildcard"]}"
 }
 # CNAMEs the apex, so every name in the zone follows var.ingress_ipv4.
+# The wildcard also catches _acme-challenge.crazybitta.biz and sends lego to
+# the apex TXT records, which makes ACME DNS-01 validation fragile. Kept for
+# now; see terraform/README.md.
 resource "cloudflare_dns_record" "crazybitta_wildcard" {
   zone_id = data.cloudflare_zones.crazybitta.result[0].id
   name    = "*.crazybitta.biz"

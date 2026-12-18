@@ -135,8 +135,11 @@ Still to do at cutover: point DHCP at 192.168.0.4/.3, seed the Teleporter export
 >   `internal-only` is on paperless, actual-budget, unifi and beszel.
 > - **The allowlist gained `10.42.0.0/16`** for the ERX client LAN.
 > - **The `ihatenixos.org` and `crazybitta.biz` wildcards remain**, and with
->   them the ACME `_acme-challenge` CNAME fragility; tracked in the TaskNotes
->   task "Fix Phase 4 wildcard DNS scope in redesign docs".
+>   them the ACME `_acme-challenge` CNAME fragility. Checked 2026-12-18:
+>   `_acme-challenge.ihatenixos.org` and `_acme-challenge.crazybitta.biz` both
+>   follow the wildcard CNAME to the apex TXT records, while `dbyte.xyz`,
+>   `james-hackett.ie` and `nicecocks.biz` have no wildcard. `terraform/README.md`
+>   and `terraform/cloudflare/records.tf` document the remaining scope.
 - `jobs/traefik.hcl`: remove `asDefault = true` from `websecure-proxied` (keep on `websecure`); add `internal-only` ipAllowList middleware to the file provider (`127.0.0.1/32, 192.168.0.0/24, 100.64.0.0/10, fd7a:115c:a1e0::/48`) — never attach it to relay-facing routers (PROXY protocol = real public IPs).
 - Public jobs add `traefik.http.routers.<name>.entrypoints=websecure,websecure-proxied`: `jobs/web/{website,ihatenixos,crazybitta,nicecocks,pinting,mediabrowse}.hcl`, `jobs/photo-site/photo.hcl` (both routers incl. photo-analytics), `jobs/immich/immich.hcl`, `jobs/jellyseerr.hcl`. Mumble already explicit. File-provider `photo-activitypub`/`photo-wellknown` → both entrypoints; `synodrive`/`video` → `internal-only`.
 - Private jobs (vaultwarden, paperless, actual-budget, home-assistant, molecule, gerry) add `middlewares=internal-only@file`. **Verify gerry receives no inbound webhooks** (nothing in-repo suggests it; check the gerry source) — if it does, it moves to the public list.

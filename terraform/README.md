@@ -97,7 +97,11 @@ instance should be swapped for an always-free A1.Flex 1-OCPU/6GB first.
    are listed in `records-public.tf`, and every other name is NXDOMAIN on the
    internet. Making a service public means adding it there *and* giving its
    Traefik router `entrypoints=websecure,websecure-proxied` instead of the
-   `internal-only@file` middleware.
+   `internal-only@file` middleware. The `ihatenixos.org` and `crazybitta.biz`
+   zones still carry `*` CNAMEs to their apex, asserted in `records.tf`.
+   Removing them is still open. Until then `_acme-challenge.<zone>` follows
+   the wildcard to the apex TXT records, so ACME DNS-01 validation relies on
+   lego's CNAME handling and retry timing.
 
 ## NS1 import workflow
 

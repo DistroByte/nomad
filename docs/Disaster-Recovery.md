@@ -17,6 +17,8 @@ these secrets:
 3. `restic` repository password for the headscale repo (`vault_headscale_restic_password`)
 4. Backblaze B2 key id + application key
 5. Bitwarden **master password** (nothing restores your ability to read the vault if this is gone)
+6. Paperless export passphrase (`paperless/export/passphrase` in Consul KV) - the
+   encrypted manifest cannot be imported without it
 
 Keep the copy current: when any of these rotate, rotate the offline copy the
 same day.
@@ -158,8 +160,9 @@ group `backups` on the external monitor; a silent day pages via ntfy.
 
 4. **Databases** — Immich: `gunzip -c backup.<stamp>.sql.gz | psql -U <user>`
    against a fresh primary before starting the server task. Photo MySQL: same
-   shape with `mysql`. Paperless: `document_importer` against the restored
-   export directory.
+   shape with `mysql`. Paperless: run `document_importer --passphrase
+   '<paperless/export/passphrase>'` against the restored export directory;
+   the import fails without it because the manifest holds encrypted fields.
 
 ## Rules that keep this recoverable
 

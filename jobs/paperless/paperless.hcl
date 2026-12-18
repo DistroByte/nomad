@@ -121,6 +121,7 @@ EOH
 PAPERLESS_DATA_DIR="/data/data"
 PAPERLESS_MEDIA_ROOT="/data/media"
 PAPERLESS_SECRET_KEY={{ key "paperless/env/secret" }}
+PAPERLESS_EXPORT_PASSPHRASE={{ key "paperless/export/passphrase" }}
 HEARTBEAT_TOKEN={{ key "gatus/heartbeat-token" }}
 EOH
 
@@ -147,9 +148,11 @@ while :; do
   # -c/-d keep the export incremental: unchanged documents are skipped and
   # documents deleted in paperless are removed from the export. -f names files
   # by document ID: title-derived names overflow the NAS share's 143-byte
-  # filename limit.
+  # filename limit. --passphrase encrypts sensitive manifest fields (mail
+  # account passwords etc.); document_importer needs the same passphrase.
   if python3 /usr/src/paperless/src/manage.py document_exporter /backup \
-    --compare-checksums --delete --use-filename-format --no-progress-bar; then
+    --compare-checksums --delete --use-filename-format --no-progress-bar \
+    --passphrase "$PAPERLESS_EXPORT_PASSPHRASE"; then
     curl -fsS -X POST --max-time 15 \
       -H "Authorization: Bearer $HEARTBEAT_TOKEN" \
       "http://observability.ts.dbyte.xyz:8080/api/v1/endpoints/backups_paperless/external?success=true" || true
