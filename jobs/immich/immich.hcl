@@ -42,6 +42,10 @@ job "immich" {
         image = "ghcr.io/immich-app/immich-server:release"
         force_pull = true
         ports = ["api"]
+
+        volumes = [
+          "/var/lib/immich/cache:/cache"
+        ]
       }
 
       env {
@@ -334,7 +338,7 @@ EOF
       }
 
       config {
-        image      = "ghcr.io/immich-app/postgres:14-vectorchord0.4.3"
+        image      = "ghcr.io/immich-app/postgres:19-vectorchord1.5.0-upgrade"
         force_pull = true
         ports      = ["postgres"]
         args = [
