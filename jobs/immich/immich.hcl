@@ -78,8 +78,9 @@ EOH
       }
 
       resources {
-        memory = 1536
-        cpu    = 256
+        memory     = 512
+        memory_max = 1536
+        cpu        = 256
       }
 
       volume_mount {
@@ -178,8 +179,9 @@ EOH
       }
 
       resources {
-        memory = 3500
-        cpu    = 600
+        memory     = 1024
+        memory_max = 3500
+        cpu        = 600
       }
 
       volume_mount {
@@ -260,8 +262,9 @@ EOH
       }
 
       resources {
-        memory = 3172
-        cpu    = 500
+        memory     = 1536
+        memory_max = 3172
+        cpu        = 500
       }
     }
   }
@@ -377,8 +380,9 @@ EOH
       }
 
       resources {
-        cpu    = 400
-        memory = 1024
+        cpu        = 400
+        memory     = 384
+        memory_max = 1024
       }
     }
 
@@ -469,8 +473,9 @@ EOH
       }
 
       resources {
-        memory = 200
-        cpu    = 150
+        memory     = 64
+        memory_max = 200
+        cpu        = 150
       }
     }
 

@@ -85,8 +85,9 @@ EOH
       }
 
       resources {
-        cpu    = 400
-        memory = 1000
+        cpu        = 400
+        memory     = 600
+        memory_max = 1000
       }
     }
 
@@ -164,8 +165,9 @@ EOH
       }
 
       resources {
-        cpu    = 200
-        memory = 512
+        cpu        = 200
+        memory     = 128
+        memory_max = 512
       }
     }
 

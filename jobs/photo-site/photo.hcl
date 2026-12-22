@@ -215,8 +215,9 @@ EOF
       }
 
       resources {
-        cpu    = 650
-        memory = 1000
+        cpu        = 650
+        memory     = 500
+        memory_max = 1000
       }
     }
 
@@ -260,8 +261,9 @@ EOF
       }
 
       resources {
-        cpu    = 100
-        memory = 300
+        cpu        = 100
+        memory     = 150
+        memory_max = 300
       }
 
       kill_timeout = "5s"
@@ -297,8 +299,9 @@ EOF
       }
 
       resources {
-        cpu    = 400
-        memory = 600
+        cpu        = 400
+        memory     = 400
+        memory_max = 600
       }
     }
   }
