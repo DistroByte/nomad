@@ -106,3 +106,11 @@
         name: ["docker-ce", "docker-ce-cli", "containerd.io", "docker-compose"]
         state: present
         update_cache: true
+
+    # The Synology CSI volumes are btrfs. A LUN grown on the NAS needs
+    # `btrfs filesystem resize max` on the node, and checksum errors need
+    # `btrfs device stats` and `btrfs scrub` to find.
+    - name: Install btrfs tools
+      ansible.builtin.apt:
+        name: btrfs-progs
+        state: present
