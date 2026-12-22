@@ -14,7 +14,9 @@ capability {
 
 mount_options {
   fs_type     = "btrfs"
-  mount_flags = ["noatime"]
+  # nodiscard: the LUNs have space reclamation off, so dionysus turns every
+  # discard into a write of zeros that frees nothing.
+  mount_flags = ["noatime", "nodiscard"]
 }
 
 parameters {
