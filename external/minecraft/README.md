@@ -35,7 +35,8 @@ Run these steps once, in a copy of this directory on archdesktop.
    - `/datapack list` shows five datapacks: `vt-afk-display`,
      `vt-anti-enderman-grief`, `vt-classic-fishing-loot`,
      `vt-double-shulker-shells` and `vt-dragon-drops`.
-   - `/whitelist list` shows `DistroByte`, `about_8_cakes` and `Riotheunicorn`.
+   - `/whitelist list` shows `DistroByte`, `about_8_cakes`, `Riotheunicorn`
+     and `roisdois`.
    - `/gamerule minecraft:players_sleeping_percentage` shows `0`.
 
 ## Router

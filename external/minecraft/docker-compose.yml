@@ -44,7 +44,7 @@ services:
       MOTD: "Muppets Studios"
       # The image resolves each name with Mojang and writes whitelist.json on
       # every start, and turns white-list on in server.properties.
-      WHITELIST: "DistroByte,about_8_cakes,Riotheunicorn"
+      WHITELIST: "DistroByte,about_8_cakes,Riotheunicorn,roisdois"
       OPS: "DistroByte"
       # The world stores the rule after the first start. The image sends this
       # over RCON on every start, which also sets it again after a restore of
