@@ -2,6 +2,10 @@
 .obsidian/graph.json
 **/Session.vim
 external/gatus/.env
+
+# minecraft: the world and the downloaded datapacks
+external/minecraft/data/
+external/minecraft/datapacks/
 # terraform: state and credentials never leave the machine / backend bucket
 .terraform/
 *.tfstate

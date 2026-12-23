@@ -1,0 +1,63 @@
+# Minecraft 26.4 for the "James + Caitlin" world, on archdesktop
+# (10.42.0.12). archdesktop is not a Nomad client, so this is Compose rather
+# than a job. Players connect through the EdgeRouter's forward of TCP 25565,
+# at mc.dbyte.xyz. The steps that run once are in README.md.
+services:
+  minecraft:
+    # A dated release on Java 25, which Minecraft 26.x needs.
+    image: itzg/minecraft-server:2026.12.1-java25
+    container_name: minecraft
+    restart: unless-stopped
+    environment:
+      TZ: Europe/Dublin
+      # Vanilla, because every change to the game is a datapack. TYPE: FABRIC
+      # adds the loader when a server-side mod is needed later.
+      TYPE: "VANILLA"
+      # Same version as the world: 26.4.1 would upgrade the world on first
+      # start, and clients left on 26.4 could not join after that.
+      VERSION: "26.4"
+      EULA: "TRUE"
+      MEMORY: 8G
+      # Aikar's flags for G1 garbage collection, from mcflags.emc.gs. The
+      # image adds the heap size from MEMORY.
+      JVM_OPTS: >-
+        -XX:+UseG1GC
+        -XX:+ParallelRefProcEnabled
+        -XX:MaxGCPauseMillis=200
+        -XX:+UnlockExperimentalVMOptions
+        -XX:+DisableExplicitGC
+        -XX:+AlwaysPreTouch
+        -XX:G1NewSizePercent=30
+        -XX:G1MaxNewSizePercent=40
+        -XX:G1HeapRegionSize=8M
+        -XX:G1ReservePercent=20
+        -XX:G1HeapWastePercent=5
+        -XX:G1MixedGCCountTarget=4
+        -XX:InitiatingHeapOccupancyPercent=15
+        -XX:G1MixedGCLiveThresholdPercent=90
+        -XX:G1RSetUpdatingPauseTimePercent=5
+        -XX:SurvivorRatio=32
+        -XX:+PerfDisableSharedMem
+        -XX:MaxTenuringThreshold=1
+        -Dusing.aikars.flags=https://mcflags.emc.gs
+        -Daikars.new.flags=true
+      MOTD: "Muppets Studios"
+      # The image resolves each name with Mojang and writes whitelist.json on
+      # every start, and turns white-list on in server.properties.
+      WHITELIST: "DistroByte,about_8_cakes,Riotheunicorn"
+      OPS: "DistroByte"
+      # The world stores the rule after the first start. The image sends this
+      # over RCON on every start, which also sets it again after a restore of
+      # the world from a backup.
+      RCON_CMDS_STARTUP: "gamerule playersSleepingPercentage 0"
+    ports:
+      - "25565:25565"
+    volumes:
+      - ./data:/data
+      # Vanilla Tweaks datapacks, fetched by fetch-datapacks.sh. Read-only
+      # mounts keep the world's copy equal to the checked files.
+      - ./datapacks/vt-afk-display.zip:/data/world/datapacks/vt-afk-display.zip:ro
+      - ./datapacks/vt-anti-enderman-grief.zip:/data/world/datapacks/vt-anti-enderman-grief.zip:ro
+      - ./datapacks/vt-classic-fishing-loot.zip:/data/world/datapacks/vt-classic-fishing-loot.zip:ro
+      - ./datapacks/vt-double-shulker-shells.zip:/data/world/datapacks/vt-double-shulker-shells.zip:ro
+      - ./datapacks/vt-dragon-drops.zip:/data/world/datapacks/vt-dragon-drops.zip:ro
