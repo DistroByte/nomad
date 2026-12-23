@@ -35,3 +35,15 @@ resource "cloudflare_dns_record" "public_dbyte" {
   ttl     = 300
   proxied = false
 }
+
+# Minecraft on archdesktop: raw TCP 25565 forwarded on the EdgeRouter, so it
+# follows the same grey-cloud rule as mumble. This record was never created by
+# hand, so it is asserted here and has no import block.
+resource "cloudflare_dns_record" "public_mc" {
+  zone_id = data.cloudflare_zones.dbyte.result[0].id
+  name    = "mc.dbyte.xyz"
+  type    = "A"
+  content = var.ingress_ipv4
+  ttl     = 300
+  proxied = false
+}
