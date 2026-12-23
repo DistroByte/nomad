@@ -40,23 +40,24 @@ Run these steps once, in a copy of this directory on archdesktop.
 
 ## Router
 
-Do this before a player connects from outside the home network. The EdgeRouter
-stops its change if you do not confirm it in 5 minutes.
+Do this before a player connects from outside the home network. Run the
+commands in configure mode on the EdgeRouter.
 
 ```sh
+configure
 set port-forward rule 4 description minecraft
 set port-forward rule 4 forward-to address 10.42.0.12
 set port-forward rule 4 forward-to port 25565
 set port-forward rule 4 original-port 25565
 set port-forward rule 4 protocol tcp
 commit-confirm 5
-```
-
-When the router has kept the change, make it permanent:
-
-```sh
+confirm
 save
+exit
 ```
+
+Do not skip `confirm`. If the router does not get `confirm` within 5 minutes,
+it restarts.
 
 ## How it works
 
