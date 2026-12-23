@@ -19,6 +19,8 @@
 # service names at hermes directly, plus `server=` forwards; those come from the
 # Host() rules in jobs/ and are not this playbook's business. The API replaces
 # the array wholesale, so everything not owned here is read back and preserved.
+# The names in pihole_local_addresses are also owned here: each gets an
+# `address=` line that points a public name at a LAN address.
 #
 # No AAAA records are published. The nodes have no global IPv6 address, and
 # advertising a family that does not work is what caused dionysus' gravity
@@ -33,6 +35,11 @@
   gather_facts: false
   vars:
     pihole_api: "http://192.168.0.5/api"
+    # Public names that resolve to a LAN address for LAN clients, so their
+    # traffic stays off the router's hairpin path.
+    pihole_local_addresses:
+      - name: mc.dbyte.xyz
+        address: 10.42.0.12
   tasks:
     - name: Build the dnsmasq host-record lines from the inventory
       # hosts_internal_records in group_vars/nomad.yaml is the source of truth,
@@ -46,6 +53,13 @@
                 ~ ',' ~ item.split(' ')[0]] }}
       loop: "{{ hostvars[groups['nomad'][0]].hosts_internal_records }}"
 
+    - name: Build the address lines from the playbook's list
+      ansible.builtin.set_fact:
+        dns_address_lines: >-
+          {{ dns_address_lines | default([])
+             + ['address=/' ~ item.name ~ '/' ~ item.address] }}
+      loop: "{{ pihole_local_addresses }}"
+
     - name: Read what dionysus currently serves
       ansible.builtin.uri:
         url: "{{ pihole_api }}/config/misc"
@@ -53,19 +67,24 @@
       register: dns_pihole_current
 
     - name: Merge ours with everything else already there
-      # Only host-record= lines are ours. address= service records and server=
-      # forwards are left exactly as found.
+      # host-record= lines and the address= lines for pihole_local_addresses
+      # are ours. Every other address= line and server= forward is left exactly
+      # as found. An address= line for one of our names is replaced, so an old
+      # address does not stay beside the new one.
       ansible.builtin.set_fact:
         dns_merged_lines: >-
           {{ (dns_pihole_current.json.config.misc.dnsmasq_lines
-              | reject('match', '^host-record=') | list)
-             + dns_dnsmasq_lines }}
+              | reject('match', '^(host-record=|address=/('
+                 ~ (pihole_local_addresses | map(attribute='name') | join('|'))
+                 ~ ')/)')
+             | list)
+            + dns_dnsmasq_lines + dns_address_lines }}
 
     - name: Show the change
       ansible.builtin.debug:
         msg:
-          adding: "{{ dns_dnsmasq_lines }}"
-          preserved: "{{ dns_merged_lines | length - dns_dnsmasq_lines | length }} existing lines"
+          adding: "{{ dns_dnsmasq_lines + dns_address_lines }}"
+          preserved: "{{ dns_merged_lines | length - dns_dnsmasq_lines | length - dns_address_lines | length }} existing lines"
 
     - name: Write them back
       # FTL validates the resulting dnsmasq config and refuses the change rather
@@ -99,4 +118,5 @@
       loop:
         - hermes.internal
         - hermes
+        - mc.dbyte.xyz
         - example.com
