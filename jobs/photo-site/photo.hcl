@@ -24,11 +24,13 @@ job "photo" {
       auto_promote      = false
     }
 
+    # delay, not fail: Ghost can start before photo-mysql is in Consul, and
+    # the template re-renders and restarts it once the database registers.
     restart {
       attempts = 3
       interval = "30m"
       delay    = "15s"
-      mode     = "fail"
+      mode     = "delay"
     }
 
     network {
@@ -38,9 +40,6 @@ job "photo" {
       port "metrics-http" {
         to = 3000
       }
-      port "db" {
-        to = 3306
-      }
     }
 
     volume "photo-data" {
@@ -49,12 +48,6 @@ job "photo" {
       source          = "photo"
       access_mode     = "single-node-writer"
       attachment_mode = "file-system"
-    }
-
-    volume "photo-db" {
-      type      = "host"
-      source    = "photo-mysql"
-      read_only = false
     }
 
     ephemeral_disk {
@@ -68,8 +61,8 @@ job "photo" {
 
       check {
         type     = "tcp"
-        interval = "15s"
-        timeout  = "5s"
+        interval = "5s"
+        timeout  = "2s"
 
         success_before_passing   = "1"
         failures_before_critical = "2"
@@ -83,25 +76,13 @@ job "photo" {
       ]
     }
 
-    service {
-      name = "photo-mysql"
-      task = "database"
-      port = "db"
-
-      check {
-        type     = "tcp"
-        interval = "10s"
-        timeout  = "2s"
-      }
-    }
-
+    # No shutdown_delay: with a single instance it only adds offline time.
     task "website" {
       driver = "docker"
-      shutdown_delay = "5s"
 
       config {
         image      = "ghost:6.85.0"
-        force_pull = true
+        force_pull = false
         ports      = ["http"]
         entrypoint = ["/local/ghost-with-tinybird.sh"]
       }
@@ -121,6 +102,9 @@ set -euo pipefail
 echo "Starting Ghost..."
 docker-entrypoint.sh node current/index.js &
 GHOST_PID=$!
+# bash as PID 1 doesn't pass signals on, so without this Nomad's stop
+# signal never reaches Ghost and every stop waits for the force kill.
+trap 'kill -TERM "$GHOST_PID"' INT TERM
 
 # Run Tinybird setup in background while Ghost starts
 echo "Setting up Tinybird CLI in background..."
@@ -173,8 +157,9 @@ echo "Setting up Tinybird CLI in background..."
   fi
 ) &
 
-# Wait for Ghost process
-wait $GHOST_PID
+# The first wait returns as soon as the trap fires; the second one lets
+# Ghost finish shutting down before the container exits.
+wait "$GHOST_PID" || wait "$GHOST_PID"
 EOF
         destination = "local/ghost-with-tinybird.sh"
         perms       = "755"
@@ -184,8 +169,10 @@ EOF
         data        = <<EOF
 url="https://{{ key "ghost/domain" }}"
 database__client="mysql"
-database__connection__host={{ env "NOMAD_IP_db" }}
-database__connection__port={{ env "NOMAD_HOST_PORT_db" }}
+{{- range service "photo-mysql" }}
+database__connection__host={{ .Address }}
+database__connection__port={{ .Port }}
+{{- end }}
 database__connection__user={{ key "ghost/db/user" }}
 database__connection__password={{ key "ghost/db/password" }}
 database__connection__database={{ key "ghost/db/database" }}
@@ -227,7 +214,7 @@ EOF
 
       config {
         image      = "ghost/traffic-analytics:1.0.244"
-        force_pull = true
+        force_pull = false
         ports      = ["metrics-http"]
       }
 
@@ -267,6 +254,50 @@ EOF
       }
 
       kill_timeout = "5s"
+    }
+  }
+
+  # MySQL has its own group so that a Ghost update replaces only the web
+  # group: the database keeps running and Ghost is back in seconds.
+  group "db" {
+    count = 1
+
+    update {
+      max_parallel     = 1
+      min_healthy_time = "10s"
+      healthy_deadline = "5m"
+      auto_revert      = true
+    }
+
+    restart {
+      attempts = 3
+      interval = "30m"
+      delay    = "15s"
+      mode     = "delay"
+    }
+
+    network {
+      port "db" {
+        to = 3306
+      }
+    }
+
+    volume "photo-db" {
+      type      = "host"
+      source    = "photo-mysql"
+      read_only = false
+    }
+
+    service {
+      name = "photo-mysql"
+      task = "database"
+      port = "db"
+
+      check {
+        type     = "tcp"
+        interval = "10s"
+        timeout  = "2s"
+      }
     }
 
     task "database" {
