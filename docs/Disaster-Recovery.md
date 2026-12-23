@@ -62,6 +62,16 @@ that, the keyring file in its data dir wins (`/opt/nomad/server/serf.keyring`,
 picks the key up from the config the playbook writes. Rotate with the keyring
 commands, not by editing the vault value.
 
+### Cluster settings that live only in Raft
+
+Memory oversubscription is on, set on 2026-12-22 with:
+
+```sh
+nomad operator scheduler set-config -memory-oversubscription=true
+```
+
+The photo, paperless, immich and synology-csi-controller jobs reserve their real memory use and set `memory_max` as the hard limit. If the Nomad state is rebuilt, run the command again before you deploy them. Without it, Nomad ignores `memory_max` and each task gets only its reservation.
+
 ### Changing a cluster-wide secret (gossip key, TLS)
 
 Restart **all three servers inside one short window**, not one per playbook run.
@@ -101,6 +111,20 @@ stays broken, and every mount on that node fails with `Volume[<uuid>] is not
 found`. Restart that plugin alloc, then `nomad job eval -force-reschedule` the
 jobs that failed to mount.
 
+### After an unclean NAS reboot
+
+dionysus acknowledges iSCSI writes from RAM. After an unclean reboot, the nodes can carry on with no error while blocks on their volumes are zeros or stale. Run a read-only scrub on every CSI mount on both nodes:
+
+```sh
+sudo btrfs scrub start -B -r <staging mount>
+```
+
+`btrfs device stats` is not enough, because it counts only errors that a read has already hit. See [Synology DS920+](Synology%20DS920+.md) for the LUN settings behind this.
+
+### If a node dies
+
+The lost allocations keep their CSI volume claims, so their jobs can't move to the other node. Purge the dead node and run a GC, as described in [Synology DS920+](Synology%20DS920+.md). Jobs pinned to the dead node stay down: home-assistant and unifi to zeus (the ConBee stick and port 8443), and the immich replica to zeus.
+
 ## What is backed up, where
 
 | Data | Produced by | Lands in | Shipped offsite by |
@@ -112,13 +136,15 @@ jobs that failed to mount.
 | Ghost/photo MySQL dumps | `jobs/photo-site/photo-backup.hcl` (04:00) | CSI `photo-mysql-backup` | restic-offsite |
 | Home Assistant / z2m backups | the apps themselves | `/backups/{home-assistant,zigbee2mqtt}` | restic-offsite |
 
+Home Assistant keeps 3 automatic backups, and it counts a failed backup's partial tar as one of them. After a run of failures, a good backup can push the last good ones out. Check `last_completed_automatic_backup` in `/config/.storage/backup`, not the file list. If the recorder database was moved aside as `home-assistant_v2.db.corrupt.*`, every backup fails with `Errno 5` until that file leaves `/config`.
+
 The Pi-hole pair on hermes/zeus was decommissioned on 2026-09-14 and its
 Teleporter backup job removed with it. **dionysus (192.168.0.5) is now the only
 resolver and nothing backs it up** — it is a Synology package outside this
 repo's reach, so its blocklists, groups and local records exist in exactly one
 place. Export it by hand from the UI, or give it a job, before treating the
-table above as complete. A final snapshot of the decommissioned pair's data
-sits in `/backups/decommissioned/pihole-{hermes,zeus}-20260914.tar.gz`.
+table above as complete. The final snapshot of the decommissioned pair's data
+in `/backups/decommissioned` was deleted on 2026-12-23.
 
 `restic-offsite` runs at 05:00 and ships everything above (plus anything else
 under `/backups`) to B2. Every producer POSTs a Gatus heartbeat on success —
