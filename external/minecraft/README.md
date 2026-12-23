@@ -36,7 +36,7 @@ Run these steps once, in a copy of this directory on archdesktop.
      `vt-anti-enderman-grief`, `vt-classic-fishing-loot`,
      `vt-double-shulker-shells` and `vt-dragon-drops`.
    - `/whitelist list` shows `DistroByte`, `about_8_cakes` and `Riotheunicorn`.
-   - `/gamerule playersSleepingPercentage` shows `0`.
+   - `/gamerule minecraft:players_sleeping_percentage` shows `0`.
 
 ## Router
 
@@ -76,7 +76,9 @@ save
 
 - **Whitelist and operator:** the image writes `whitelist.json` and `ops.json`
   on each start. `DistroByte` is the only operator.
-- **Sleep:** one sleeping player skips the night.
+- **Sleep:** one sleeping player skips the night. The rule is
+  `minecraft:players_sleeping_percentage`, because rule names are namespaced
+  in 26.4.
 - **Data:** `data/` holds the world, the server jar and the configuration.
   Back up `data/world`.
 - **Start at boot:** `restart: unless-stopped` starts the container when

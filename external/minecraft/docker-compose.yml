@@ -48,8 +48,9 @@ services:
       OPS: "DistroByte"
       # The world stores the rule after the first start. The image sends this
       # over RCON on every start, which also sets it again after a restore of
-      # the world from a backup.
-      RCON_CMDS_STARTUP: "gamerule playersSleepingPercentage 0"
+      # the world from a backup. Rule names are namespaced in 26.4, so the
+      # camelCase name from older versions is not accepted.
+      RCON_CMDS_STARTUP: "gamerule minecraft:players_sleeping_percentage 0"
     ports:
       - "25565:25565"
     volumes:
