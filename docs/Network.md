@@ -101,7 +101,9 @@ missing until 2026-10-23, and gerry crash-looped on
   fault and is neither. Check `show interfaces ethernet eth1 physical`.
 - **ERX config hygiene:** `commit-confirm 5` for anything touching interfaces,
   firewall or NAT; `commit` and `save` as separate steps (a failed commit still
-  saves the previous config). Exactly one PPPoE unit 0, and `port-forward
+  saves the previous config). On EdgeOS v3.0.0, `commit-confirm 5` restarts the
+  router if it gets no `confirm` within 5 minutes, so run `confirm` in the same
+  session. Exactly one PPPoE unit 0, and `port-forward
   wan-interface` must be `pppoe0`. `hwnat` is the only offload engine on this
   platform.
 
